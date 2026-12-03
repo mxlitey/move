@@ -180,8 +180,6 @@ curl -X POST https://move.example.com/api/v1/cars/primary-phone \
 
 ```
 move/
-├─ docs/
-│  └─ 挪车码-实施计划.md      # 完整设计与决策记录
 ├─ src/
 │  ├─ shared/
 │  │  └─ qr.js                # 圆形二维码渲染（前后端共用）
@@ -230,7 +228,7 @@ move/
 
 ## 部署
 
-> 前提：已备案域名 + 阿里云 ESA 账号。完整运维手册见 [docs/挪车码-实施计划.md](docs/挪车码-实施计划.md) 第 11 节。
+> 前提：已备案域名 + 阿里云 ESA 账号。
 
 1. ESA 控制台 → **KV 存储**：创建命名空间 `movecar`
 2. **函数和 Pages → 创建函数**：规格选 50 ms，语言 JavaScript
