@@ -13,7 +13,7 @@
 - 💸 **长期零成本**：挪车场景请求量极低，ESA 免费版 10 万次/天绰绰有余
 - 🔒 **号码不落页面**：扫码页 HTML 不含手机号，点「呼叫」时才取号
 - 🎨 **圆形二维码**：圆点矩阵 + 定位角完整保留，H 级纠错，SVG/PNG/A6 打印三件套
-- ⚡ **部署极简**：`npm run build` 产出一个 ~150 KB 的 `dist/index.js`，粘贴即发布
+- ⚡ **部署极简**：`npm run build` 产出一个约 450 KB 的 `dist/index.js`，粘贴即发布
 
 [功能演示](#功能) · [快速开始](#快速开始) · [架构](#架构) · [API](#api) · [部署](#部署) · [FAQ](#faq)
 
@@ -36,7 +36,7 @@
 
 - 车辆 CRUD：新增 / 编辑 / 启用停用 / 排序，车辆 ID 可自编
 - 二维码：整页一码或一车一码切换，圆形码预览、SVG / PNG / JPG 下载、复制链接、A6 打印车贴
-- 页面设置：标题、提示语、重置公开 ID（旧码立即作废）
+- 页面设置：标题、提示语、公开 ID 自定义 / 重置（旧码立即作废）
 - 账号安全：PBKDF2 密码摘要存储，改密后旧会话全部失效
 - API Key：生成 / 重新生成 / 撤销长期 Key，供快捷指令与 NFC 自动化调用
 
@@ -54,8 +54,8 @@ npm run dev
 # 打开 http://localhost:8899/admin 初始化管理员密码并录入车辆
 # 打开 http://localhost:8899/p/{siteId} 体验扫码页
 
-# 4. 端到端冒烟测试（需先运行 npm run dev）
-npm run smoke
+# 4. 一键回归测试（自动使用独立端口与 KV 命名空间，不影响本地数据）
+npm test
 ```
 
 ## 架构
@@ -71,7 +71,7 @@ npm run smoke
   │            阿里云 ESA 边缘函数（单函数，多路由）             │
   │  /p/{id}         服务端渲染移动端 HTML（不含手机号）         │
   │  /admin          登录 / 后台（同一 HTML 外壳，服务端判态）    │
-  │  /api/*          JSON API + 会话校验                         │
+  │  /api/*          JSON API（后台会话 / API Key）              │
   │  /p/{id}/qr.svg  SVG 生成（服务端兜底）                      │
   └───────────────┬───────────────────────────┬───────────────┘
                   │ EdgeKV get/put             │ 域名绑定
@@ -83,9 +83,9 @@ npm run smoke
         └────────────────────┘
 ```
 
-**核心设计：整站 = 一个 KV key = 一个 JSON 文档。**
+**核心设计：站点数据 = 一个 KV key = 一个 JSON 文档。**
 
-ESA 函数单次执行最多 4 个子请求，KV 又没有按前缀列 key 的能力，分表存储会撞上 N+1 读问题。单 key 整存整取天然只有 1 次读、2 次写（读 `rev` + 写），几十辆车不足 10 KB，远低于 1.8 MB 上限。写入用 `rev` 版本号做乐观锁，防止多标签页互相覆盖。
+ESA 函数单次执行最多 4 个子请求，KV 又没有按前缀列 key 的能力，分表存储会撞上 N+1 读问题。单 key 整存整取通常只消耗 3 个子请求（读站点、写前读 `rev`、写入），API Key 切换接口多一次 Key 校验，刚好用满 4 个；几十辆车不足 10 KB，远低于 1.8 MB 上限。写入用 `rev` 版本号做乐观锁，防止多标签页互相覆盖。
 
 ### 数据模型
 
@@ -100,8 +100,8 @@ ESA 函数单次执行最多 4 个子请求，KV 又没有按前缀列 key 的�
 - 密码 PBKDF2-SHA256（12 万次迭代 + 随机盐），不存明文
 - 无状态会话：`HMAC-SHA256` 签名的 Cookie（`HttpOnly; Secure; SameSite=Lax`），`ADMIN_SECRET` 走加密函数变量注入
 - 手机号保护：页面只渲染脱敏号，完整号码仅在点呼时返回（`no-store`）
-- 写接口校验 `Origin` 同源 + `SameSite=Lax` 防 CSRF
-- 全站 CSP `default-src 'self'`，页面 `noindex` 禁收录
+- 后台写接口校验 `Origin` 同源 + `SameSite=Lax` 防 CSRF；`/api/v1/*` 使用 Bearer Key，不依赖 Cookie
+- CSP 默认 `default-src 'self'`，仅放行内联样式/脚本与 `data:`、`blob:` 图片；页面 `noindex` 禁收录
 
 ## API
 
@@ -117,8 +117,11 @@ ESA 函数单次执行最多 4 个子请求，KV 又没有按前缀列 key 的�
 | GET | `/api/admin/session` | 需会话 | 返回站点数据与页面地址 |
 | PUT | `/api/admin/page` | 需会话 | 更新标题/提示语（带 `rev`） |
 | POST | `/api/admin/page/reset-id` | 需会话 | 重置公开 ID，旧码作废 |
+| PUT | `/api/admin/page/id` | 需会话 | 自定义公开 ID（带 `rev`） |
 | POST | `/api/admin/car` | 需会话 | 新增或更新车辆（带 `rev`，可选 `carCode` 自编车辆 ID） |
 | DELETE | `/api/admin/car?id=&rev=` | 需会话 | 删除车辆 |
+| POST | `/api/admin/cars/order` | 需会话 | 调整车辆排序 |
+| POST | `/api/admin/car/primary-phone` | 需会话 | 切换某辆车的置顶呼叫号码 |
 | POST | `/api/admin/password` | 需会话 | 修改密码，旧会话全部失效 |
 | GET | `/api/admin/apikey` | 需会话 | 查询 API Key 状态（只返回前缀，不返回明文） |
 | POST | `/api/admin/apikey` | 需会话 | 生成新 Key，旧 Key 立即失效 |
@@ -163,7 +166,7 @@ curl -X POST https://move.example.com/api/v1/cars/primary-phone \
 1. 打开「快捷指令 → 自动化 → 新建 → NFC」，扫描车内标签。
 2. 添加操作「获取 URL 内容」：URL 填 `https://move.example.com/api/v1/cars/primary-phone`，方法选 `POST`，请求头加 `Authorization: Bearer mvk_xxx` 和 `Content-Type: application/json`，请求体用 JSON 填 `{"carId":"bmw-x3","phone":"13900139000"}`。
 3. 关闭「运行前询问」，碰一下标签就会执行。
-4. 想切回另一个号码，再贴一张标签、把 `phone` 改成另一个号即可。
+4. 想切回另一个号码，再贴一张标签、把 `phone` 改成另一个号即可；要一次切多辆车，把请求体换成 `{"items":[...]}`。
 
 注意：
 
@@ -178,22 +181,51 @@ curl -X POST https://move.example.com/api/v1/cars/primary-phone \
 ```
 move/
 ├─ docs/
-│  └─ 挪车码-实施计划.md     # 完整设计与决策记录
+│  └─ 挪车码-实施计划.md      # 完整设计与决策记录
 ├─ src/
 │  ├─ shared/
-│  │  └─ qr.js               # 圆形二维码渲染（前后端共用）
-│  ├─ worker/                # 边缘函数
-│  │  ├─ index.js            # 入口：路由分发 + 同源校验
-│  │  ├─ handlers/           # 页面 / 公开 API / 管理 API / apiV1（API Key 接口）
-│  │  ├─ views/              # 扫码页与后台视图（SSR）
-│  │  ├─ lib/                # kv / auth / http / layout / validate
-│  │  └─ generated/          # 构建产物（CSS/JS 内联，自动生成）
-│  └─ web/                   # 前端源码（styles.css / park.js / admin.js）
-├─ build/build.mjs           # 内联打包 → dist/index.js
-├─ dev/server.mjs            # 本地服务（mock EdgeKV）
-├─ dev/smoke.mjs             # 端到端冒烟测试（102 项）
-├─ dev/qr-check.mjs          # 二维码渲染一致性校验
-└─ dist/index.js             # 部署产物
+│  │  └─ qr.js                # 圆形二维码渲染（前后端共用）
+│  ├─ worker/                 # 边缘函数
+│  │  ├─ index.js             # 入口：路由分发、同源校验、静态资源
+│  │  ├─ handlers/
+│  │  │  ├─ publicPages.js    # 首页 / 示例页 / 扫码页 / qr.svg / robots
+│  │  │  ├─ publicApi.js      # 扫码取号接口
+│  │  │  ├─ adminApi.js       # 登录、车辆 CRUD、改密、API Key 管理
+│  │  │  └─ apiV1.js          # API Key 开放接口（读取站点 / 单车与批量切换号码）
+│  │  ├─ views/
+│  │  │  ├─ home.js           # 首页 SSR
+│  │  │  ├─ park.js           # 扫码页与未找到页 SSR
+│  │  │  └─ admin.js          # 后台页面骨架
+│  │  ├─ lib/
+│  │  │  ├─ auth.js           # PBKDF2 密码、会话、API Key 摘要与校验
+│  │  │  ├─ http.js           # JSON / HTML / SVG / 文本响应封装
+│  │  │  ├─ kv.js             # EdgeKV 读写、站点文档与 rev 乐观锁
+│  │  │  ├─ layout.js         # HTML 外壳与转义工具
+│  │  │  └─ validate.js       # 车辆、号码、ID 校验与置顶号码读取
+│  │  └─ generated/           # 构建产物（自动生成，勿手改）
+│  │     ├─ assets.js         # CSS / 扫码页 JS 内联
+│  │     └─ media.js          # 装饰图 base64 内联
+│  └─ web/                    # 浏览器端源码
+│     ├─ styles.css           # 首页、扫码页、后台样式
+│     ├─ park.js              # 扫码页交互（手风琴、呼叫）
+│     ├─ admin.js             # 后台交互（车辆、二维码、API Key）
+│     └─ assets/
+│        ├─ footer-sea.svg    # 扫码页海浪装饰
+│        └─ home_bg.webp      # 首页背景
+├─ build/
+│  └─ build.mjs               # 内联打包 → dist/index.js
+├─ dev/
+│  ├─ server.mjs              # 本地服务（mock EdgeKV）
+│  ├─ test.mjs                # 一键回归测试（独立命名空间）
+│  ├─ smoke.mjs               # 端到端冒烟测试（102 项）
+│  └─ qr-check.mjs            # 二维码渲染一致性校验
+├─ dist/
+│  └─ index.js                # 部署产物（构建生成，已忽略）
+├─ esa.jsonc                  # ESA Pages 构建配置
+├─ package.json
+├─ package-lock.json
+├─ README.md
+└─ .gitignore
 ```
 
 ## 部署
@@ -212,11 +244,12 @@ move/
 ## 测试
 
 ```bash
-npm run smoke      # 端到端冒烟测试，102 项（需先 npm run dev）
+npm test                # 一键回归：自动起独立服务和 KV，跑 102 项冒烟
+npm run smoke           # 手动跑冒烟（需先 npm run dev）
 node dev/qr-check.mjs   # 二维码渲染矩阵与 qrcode-generator 逐格比对
 ```
 
-覆盖：鉴权全链路、车辆 CRUD、输入校验、扫码页 HTML 不含手机号、`rev` 冲突 409、重置 ID 后旧地址失效、二维码定位图形完整性、375px 无横向溢出。
+覆盖：鉴权全链路、车辆 CRUD、输入校验、扫码页 HTML 不含手机号、`rev` 冲突 409、重置 ID 后旧地址失效、二维码定位图形完整性、375px 无横向溢出。API Key 与批量切换接口目前用脚本 / `curl` 实测，未纳入 102 项冒烟测试。
 
 ## FAQ
 
@@ -224,7 +257,7 @@ node dev/qr-check.mjs   # 二维码渲染矩阵与 qrcode-generator 逐格比对
 挪车场景是「单管理员 + 几辆车 + 极低频读写」，一个 KV 文档足够。省掉源站、数据库和运维，也符合边缘函数 4 子请求的限制。
 
 **改完车辆多久生效？**
-EdgeKV 最终一致，通常几秒，最迟 300 s。后台保存时会提示「全球节点约 5 秒~5 分钟后全部生效」。
+EdgeKV 最终一致，通常几秒，最迟 300 s。后台保存时会提示「已保存，全球节点约 5 秒~5 分钟后生效」。
 
 **忘记密码怎么办？**
 删除 KV 中的 `auth_admin` key，重新访问 `/admin` 初始化即可，车辆数据不受影响。
@@ -233,7 +266,7 @@ EdgeKV 最终一致，通常几秒，最迟 300 s。后台保存时会提示「�
 只有底板是圆的，二维码矩阵保持正方形——圆形裁切会切掉定位角导致扫码率骤降。圆点模块 + H 级纠错（30%）+ 充足静区保证可扫性。
 
 **能防爬手机号吗？**
-防的是批量爬取：页面 HTML 不含完整号码、点呼才取号、同 IP 每小时限 10 次。已知取舍是 KV 内号码明文、接口返回真实号码（不使用隐私号的决策下无法避免）。
+防的是批量爬取：页面 HTML 不含完整号码、点呼时才取号、页面 `noindex`。目前没有应用层限流，公开取号接口理论上可被脚本反复调用；已知取舍是 KV 内号码明文、接口返回真实号码（不使用隐私号的决策下无法避免）。
 
 ## License
 
