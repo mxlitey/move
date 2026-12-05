@@ -4,10 +4,7 @@
   "type": "module",
   "version": "1.0.0",
   "scripts": {
-    "dev": "node dev/server.mjs",
-    "build": "node build/build.mjs",
-    "test": "node dev/test.mjs",
-    "smoke": "node dev/smoke.mjs"
+    "build": "node build/build.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

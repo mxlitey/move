@@ -5,7 +5,6 @@
 ![status](https://img.shields.io/badge/status-MVP%20ready-green)
 ![runtime](https://img.shields.io/badge/runtime-Alibaba%20Cloud%20ESA-orange)
 ![deps](https://img.shields.io/badge/dependencies-2%20dev--only-blue)
-![tests](https://img.shields.io/badge/smoke%20tests-102%20passed-brightgreen)
 
 **特点一览**
 
@@ -48,15 +47,9 @@ npm install
 
 # 2. 构建：内联 CSS/JS → dist/index.js
 npm run build
-
-# 3. 本地开发（mock EdgeKV）
-npm run dev
-# 打开 http://localhost:8899/admin 初始化管理员密码并录入车辆
-# 打开 http://localhost:8899/p/{siteId} 体验扫码页
-
-# 4. 一键回归测试（自动使用独立端口与 KV 命名空间，不影响本地数据）
-npm test
 ```
+
+构建完成后按「部署」章节发布到 ESA，在测试环境完成初始化与扫码验证。
 
 ## 架构
 
@@ -212,11 +205,6 @@ move/
 │        └─ home_bg.webp      # 首页背景
 ├─ build/
 │  └─ build.mjs               # 内联打包 → dist/index.js
-├─ dev/
-│  ├─ server.mjs              # 本地服务（mock EdgeKV）
-│  ├─ test.mjs                # 一键回归测试（独立命名空间）
-│  ├─ smoke.mjs               # 端到端冒烟测试（102 项）
-│  └─ qr-check.mjs            # 二维码渲染一致性校验
 ├─ dist/
 │  └─ index.js                # 部署产物（构建生成，已忽略）
 ├─ esa.jsonc                  # ESA Pages 构建配置
@@ -239,15 +227,12 @@ move/
 
 > ⚠️ 函数变量修改后需重新生成版本并发布才生效。
 
-## 测试
+## 发布前检查
 
-```bash
-npm test                # 一键回归：自动起独立服务和 KV，跑 102 项冒烟
-npm run smoke           # 手动跑冒烟（需先 npm run dev）
-node dev/qr-check.mjs   # 二维码渲染矩阵与 qrcode-generator 逐格比对
-```
-
-覆盖：鉴权全链路、车辆 CRUD、输入校验、扫码页 HTML 不含手机号、`rev` 冲突 409、重置 ID 后旧地址失效、二维码定位图形完整性、375px 无横向溢出。API Key 与批量切换接口目前用脚本 / `curl` 实测，未纳入 102 项冒烟测试。
+- `/admin` 初始化、登录、改密，车辆新增 / 编辑 / 停用 / 排序
+- 扫码页 `/p/{siteId}` 与一车一码 `?car={carId}`
+- 二维码 SVG / PNG / JPG 下载，打印后实际扫码
+- API Key 生成、单车切换、批量切换，以及旧 Key 失效
 
 ## FAQ
 
